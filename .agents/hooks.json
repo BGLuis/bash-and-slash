@@ -1,0 +1,11 @@
+{
+  "enforce-helium-low": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/enforce-helium-low.py",
+        "timeout": 10
+      }
+    ]
+  }
+}
