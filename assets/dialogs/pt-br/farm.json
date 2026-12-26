@@ -1,0 +1,10 @@
+{
+  "hub_title": "A Fazenda do Recomeço",
+  "hub_subtitle": "Entre uma batalha e outra, as plantações crescem no seu próprio ritmo.",
+  "action_harvest": "Colher (Idle)",
+  "action_shop_combat": "Loja de Combate",
+  "action_shop_farm": "Loja Rural / Arcana",
+  "action_dungeon": "Partir para a Masmorra",
+  "harvest_ready": "Sua colheita rendeu {gold} de ouro e {xp} de experiência.",
+  "harvest_empty": "Os brotos ainda estão crescendo. Volte depois de mais uma rodada ou batalha."
+}

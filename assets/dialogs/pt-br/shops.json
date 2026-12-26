@@ -1,0 +1,9 @@
+{
+  "combat_shop_title": "Loja de Combate",
+  "combat_shop_greeting": "Espadas sem lascas, poções que quase não têm gosto de sabão.",
+  "farm_shop_title": "Loja Rural / Arcana",
+  "farm_shop_greeting": "Sementes encantadas, adubo suspeito e amuletos de origem duvidosa.",
+  "buy_success": "Compra realizada! Seu equipamento e suprimentos foram atualizados.",
+  "buy_no_gold": "Ouro insuficiente. Talvez um goblin ou uma colheita resolvam isso.",
+  "shop_leave": "Sair da loja"
+}

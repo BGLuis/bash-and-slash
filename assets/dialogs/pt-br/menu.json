@@ -1,0 +1,15 @@
+{
+  "title": "BASH & SLASH",
+  "subtitle": "Um RPG de terminal sobre um herói sem roupas, um deus preguiçoso e nabos questionáveis",
+  "menu_new_game": "Novo Jogo",
+  "menu_continue": "Continuar",
+  "menu_options": "Opções",
+  "menu_quit": "Sair",
+  "options_title": "Opções",
+  "options_language": "Idioma",
+  "options_audio": "Efeitos de Terminal",
+  "options_back": "Voltar",
+  "hint_navigate": "↑/↓ navegar",
+  "hint_confirm": "Enter confirmar",
+  "hint_back": "Esc voltar"
+}

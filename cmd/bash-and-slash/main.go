@@ -1,0 +1,191 @@
+package main
+
+import (
+	"log"
+	"strconv"
+	"time"
+
+	"github.com/BGLuis/bash-and-slash/internal/config"
+	"github.com/BGLuis/bash-and-slash/internal/i18n"
+	"github.com/BGLuis/bash-and-slash/internal/storage"
+	"github.com/BGLuis/bash-and-slash/internal/ui"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
+)
+
+const targetFPS = 60
+
+type screenID int
+
+const (
+	screenMenu screenID = iota
+	screenOptions
+	screenNewGame
+	screenGodCinematic
+)
+
+func loadSettings(store *storage.Store) ui.Settings {
+	cfg := ui.DefaultSettings()
+	if v, ok, err := store.GetSetting("language"); err == nil && ok {
+		cfg.Language = v
+	}
+	if v, ok, err := store.GetSetting("volume_music"); err == nil && ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.MusicVolume = n
+		}
+	}
+	if v, ok, err := store.GetSetting("volume_enemies"); err == nil && ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.EnemyVolume = n
+		}
+	}
+	if v, ok, err := store.GetSetting("volume_dialogs"); err == nil && ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.DialogVolume = n
+		}
+	}
+	return cfg
+}
+
+func saveSettings(store *storage.Store, cfg ui.Settings) {
+	_ = store.SetSetting("language", cfg.Language)
+	_ = store.SetSetting("volume_music", strconv.Itoa(cfg.MusicVolume))
+	_ = store.SetSetting("volume_enemies", strconv.Itoa(cfg.EnemyVolume))
+	_ = store.SetSetting("volume_dialogs", strconv.Itoa(cfg.DialogVolume))
+}
+
+func main() {
+	dbPath, err := storage.DefaultDBPath()
+	if err != nil {
+		log.Fatalf("resolve db path: %v", err)
+	}
+	store, err := storage.Open(dbPath)
+	if err != nil {
+		log.Fatalf("open db: %v", err)
+	}
+	defer store.Close()
+
+	hasSave, err := store.HasSave()
+	if err != nil {
+		log.Fatalf("check save: %v", err)
+	}
+
+	s, err := tcell.NewScreen()
+	if err != nil {
+		log.Fatalf("create screen: %v", err)
+	}
+	if err := s.Init(); err != nil {
+		log.Fatalf("init screen: %v", err)
+	}
+
+	defer func() {
+		maybePanic := recover()
+		s.Fini()
+		if maybePanic != nil {
+			panic(maybePanic)
+		}
+	}()
+
+	defStyle := tcell.StyleDefault.Background(color.Reset).Foreground(color.Reset)
+	s.SetStyle(defStyle)
+
+	diffs, err := config.LoadDifficulties("assets/config")
+	if err != nil {
+		log.Fatalf("load difficulties: %v", err)
+	}
+
+	current := screenMenu
+	menu := ui.NewMenuState(hasSave)
+	options := ui.NewOptionsState(loadSettings(store))
+	newGame := ui.NewNewGameState(diffs)
+	godCinematic := ui.NewGodCinematicState()
+	var transition *ui.Transition
+
+	startTransition := func(next screenID) {
+		transition = ui.DefaultTransition(func() {
+			current = next
+		})
+	}
+
+	ticker := time.NewTicker(time.Second / targetFPS)
+	defer ticker.Stop()
+
+	w, h := s.Size()
+	lastTick := time.Now()
+
+	for {
+		select {
+		case ev := <-s.EventQ():
+			switch ev := ev.(type) {
+			case *tcell.EventResize:
+				w, h = ev.Size()
+				s.Sync()
+			case *tcell.EventKey:
+				if transition.Active() {
+					continue
+				}
+				switch current {
+				case screenMenu:
+					switch menu.HandleKey(ev) {
+					case ui.MenuQuit:
+						return
+					case ui.MenuStart:
+						current = screenNewGame
+					case ui.MenuOptions:
+						startTransition(screenOptions)
+					case ui.MenuContinue:
+						// Próximas telas serão conectadas aqui.
+					}
+				case screenNewGame:
+					switch newGame.HandleKey(ev) {
+					case ui.NewGameCancel:
+						current = screenMenu
+					case ui.NewGameConfirm:
+						dialogs, _ := i18n.LoadEvent("assets/dialogs", options.Settings.Language, "god_intro")
+						godCinematic.Reset()
+						godCinematic.Configure(newGame.SelectedProfession().ID, dialogs)
+						startTransition(screenGodCinematic)
+					}
+				case screenGodCinematic:
+					if godCinematic.HandleKey(ev) == ui.GodCinematicDone {
+						startTransition(screenMenu)
+					}
+				case screenOptions:
+					switch options.HandleKey(ev) {
+					case ui.OptionsChanged:
+						saveSettings(store, options.Settings)
+					case ui.OptionsBack:
+						startTransition(screenMenu)
+					}
+				}
+			}
+		case now := <-ticker.C:
+			dt := now.Sub(lastTick)
+			lastTick = now
+			if transition.Active() {
+				transition.Update(dt)
+			} else if current == screenGodCinematic {
+				if godCinematic.Update(dt) == ui.GodCinematicDone {
+					startTransition(screenMenu)
+				}
+			}
+
+			s.Clear()
+			switch current {
+			case screenMenu:
+				ui.RenderMenu(s, menu, w, h)
+			case screenNewGame:
+				ui.RenderMenu(s, menu, w, h)
+				ui.RenderNewGameModal(s, newGame, w, h)
+			case screenOptions:
+				ui.RenderOptions(s, options, w, h)
+			case screenGodCinematic:
+				ui.RenderGodCinematic(s, godCinematic, w, h)
+			}
+			if transition.Active() {
+				transition.Draw(s, w, h)
+			}
+			s.Show()
+		}
+	}
+}

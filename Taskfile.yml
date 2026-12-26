@@ -1,0 +1,56 @@
+version: '3'
+
+vars:
+  BIN_DIR: bin
+  BIN_NAME: bash-and-slash
+  MAIN_PKG: ./cmd/bash-and-slash
+
+tasks:
+  default:
+    desc: Lista as tarefas disponíveis
+    cmds:
+      - go-task --list
+
+  run:
+    desc: Executa o jogo no terminal
+    cmds:
+      - go run {{.MAIN_PKG}}
+
+  build:
+    desc: Compila o binário em bin/bash-and-slash
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - go build -o {{.BIN_DIR}}/{{.BIN_NAME}} {{.MAIN_PKG}}
+
+  test:
+    desc: Executa todos os testes
+    cmds:
+      - go test -v ./...
+
+  vet:
+    desc: Analisa o código com go vet
+    cmds:
+      - go vet ./...
+
+  fmt:
+    desc: Formata o código Go
+    cmds:
+      - go fmt ./...
+
+  tidy:
+    desc: Atualiza go.mod e go.sum
+    cmds:
+      - go mod tidy
+
+  check:
+    desc: Executa fmt, vet, test e build
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: test
+      - task: build
+
+  clean:
+    desc: Remove arquivos de build
+    cmds:
+      - rm -rf {{.BIN_DIR}}

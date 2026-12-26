@@ -1,0 +1,40 @@
+{
+  "difficulties": [
+    {
+      "id": "easy",
+      "name": "Fácil",
+      "description": "Inimigos mais fracos e mais ouro para curtir a história.",
+      "enemy_hp_mult": 0.75,
+      "enemy_dmg_mult": 0.7,
+      "gold_mult": 1.3,
+      "xp_mult": 1.2
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "description": "Experiência equilibrada do desafio.",
+      "enemy_hp_mult": 1.0,
+      "enemy_dmg_mult": 1.0,
+      "gold_mult": 1.0,
+      "xp_mult": 1.0
+    },
+    {
+      "id": "hard",
+      "name": "Difícil",
+      "description": "Hordas mais resistentes e golpes mais pesados.",
+      "enemy_hp_mult": 1.35,
+      "enemy_dmg_mult": 1.3,
+      "gold_mult": 1.2,
+      "xp_mult": 1.25
+    },
+    {
+      "id": "brutal",
+      "name": "Isekai Raiz",
+      "description": "Sem piedade. Até a galinha bate forte.",
+      "enemy_hp_mult": 1.75,
+      "enemy_dmg_mult": 1.6,
+      "gold_mult": 1.5,
+      "xp_mult": 1.5
+    }
+  ]
+}
