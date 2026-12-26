@@ -61,7 +61,14 @@ func (c *Canvas) Render(s tcell.Screen, originX, originY int) {
 	}
 	for y := 0; y < c.Height; y += 2 {
 		row := originY + y/2
+		if row < 0 {
+			continue
+		}
 		for x := 0; x < c.Width; x++ {
+			col := originX + x
+			if col < 0 {
+				continue
+			}
 			top := c.pixels[y*c.Width+x]
 			bottom := color.Reset
 			if y+1 < c.Height {
@@ -71,7 +78,7 @@ func (c *Canvas) Render(s tcell.Screen, originX, originY int) {
 				continue
 			}
 			style := tcell.StyleDefault.Foreground(top).Background(bottom)
-			s.Put(originX+x, row, "▀", style)
+			s.Put(col, row, "▀", style)
 		}
 	}
 }

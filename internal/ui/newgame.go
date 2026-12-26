@@ -2,9 +2,11 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/BGLuis/bash-and-slash/internal/config"
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 )
 
 // NewGameAction representa a ação disparada no modal de novo jogo.
@@ -154,13 +156,37 @@ func RenderNewGameModal(s tcell.Screen, state *NewGameState, width, height int) 
 
 	theme := DefaultTheme()
 
-	modalW := 60
+	bgModal := color.NewRGBColor(18, 22, 34)
+	borderGold := color.NewRGBColor(218, 178, 86)
+	titleGold := color.NewRGBColor(255, 220, 120)
+	textLight := color.NewRGBColor(225, 232, 245)
+	textMuted := color.NewRGBColor(140, 152, 176)
+	activeBg := color.NewRGBColor(44, 62, 102)
+	activeFg := color.NewRGBColor(255, 238, 170)
+	confirmBg := color.NewRGBColor(36, 92, 62)
+	confirmFg := color.NewRGBColor(186, 255, 206)
+	cancelBg := color.NewRGBColor(102, 42, 48)
+	cancelFg := color.NewRGBColor(255, 202, 206)
+
+	modalBase := theme.Base.Background(bgModal).Foreground(textLight)
+	borderStyle := tcell.StyleDefault.Background(bgModal).Foreground(borderGold)
+	titleStyle := tcell.StyleDefault.Background(bgModal).Foreground(titleGold).Bold(true)
+	descStyle := tcell.StyleDefault.Background(bgModal).Foreground(textMuted)
+	hintStyle := tcell.StyleDefault.Background(bgModal).Foreground(textMuted)
+	activeStyle := tcell.StyleDefault.Background(activeBg).Foreground(activeFg).Bold(true)
+	confirmActive := tcell.StyleDefault.Background(confirmBg).Foreground(confirmFg).Bold(true)
+	cancelActive := tcell.StyleDefault.Background(cancelBg).Foreground(cancelFg).Bold(true)
+
+	modalW := 64
 	if modalW > width-4 {
 		modalW = width - 4
 	}
-	modalH := 15
+	modalH := 16
 	if modalH > height-2 {
 		modalH = height - 2
+	}
+	if modalW < 10 || modalH < 6 {
+		return
 	}
 	x := (width - modalW) / 2
 	y := (height - modalH) / 2
@@ -171,43 +197,74 @@ func RenderNewGameModal(s tcell.Screen, state *NewGameState, width, height int) 
 		y = 0
 	}
 
-	// Limpa o fundo do modal
+	// Limpa o fundo do modal com cor escura sólida
 	for row := y; row < y+modalH && row < height; row++ {
 		for col := x; col < x+modalW && col < width; col++ {
-			s.Put(col, row, " ", theme.Base)
+			s.Put(col, row, " ", modalBase)
 		}
 	}
 
-	DrawBox(s, x, y, modalW, modalH, theme.Title)
-	DrawCentered(s, y+1, width, theme.Title, "NOVO JOGO")
+	DrawBox(s, x, y, modalW, modalH, borderStyle)
+	DrawCentered(s, y+1, width, titleStyle, "◆ NOVO JOGO ◆")
 
-	rowStyle := func(idx int) tcell.Style {
-		if state.Selected == idx {
-			return theme.Selected
+	innerW := modalW - 4
+	startX := x + 2
+	if innerW > 0 && y+2 < y+modalH-1 {
+		sep := strings.Repeat("═", innerW)
+		s.PutStrStyled(startX, y+2, sep, borderStyle)
+	}
+
+	fillRow := func(row int, style tcell.Style, text string) {
+		if innerW <= 0 || row < y+1 || row >= y+modalH-1 {
+			return
 		}
-		return theme.Base
+		s.PutStrStyled(startX, row, fmt.Sprintf("%-*s", innerW, ""), style)
+		if len([]rune(text)) > innerW {
+			text = string([]rune(text)[:innerW])
+		}
+		DrawCentered(s, row, width, style, text)
 	}
 
 	diff := state.SelectedDifficulty()
 	prof := state.SelectedProfession()
 
-	DrawCentered(s, y+3, width, rowStyle(ngDifficulty), fmt.Sprintf("  Dificuldade: < %s >  ", diff.Name))
-	DrawCentered(s, y+4, width, theme.Hint, diff.Description)
+	diffStyle := modalBase
+	diffText := fmt.Sprintf("  [ ] Dificuldade:  ◄ %s ►  ", diff.Name)
+	if state.Selected == ngDifficulty {
+		diffStyle = activeStyle
+		diffText = fmt.Sprintf("► [x] Dificuldade:  ◄ %s ►  ", diff.Name)
+	}
+	fillRow(y+4, diffStyle, diffText)
+	fillRow(y+5, descStyle, diff.Description)
 
-	DrawCentered(s, y+6, width, rowStyle(ngProfession), fmt.Sprintf("  Emprego: < %s >  ", prof.Name))
-	DrawCentered(s, y+7, width, theme.Hint, prof.Description)
+	profStyle := modalBase
+	profText := fmt.Sprintf("  [ ] Emprego:      ◄ %s ►  ", prof.Name)
+	if state.Selected == ngProfession {
+		profStyle = activeStyle
+		profText = fmt.Sprintf("► [x] Emprego:      ◄ %s ►  ", prof.Name)
+	}
+	fillRow(y+7, profStyle, profText)
+	fillRow(y+8, descStyle, prof.Description)
 
-	confirmLabel := "  Começar Jornada  "
+	if innerW > 0 && y+9 < y+modalH-1 {
+		s.PutStrStyled(startX, y+9, strings.Repeat("─", innerW), borderStyle)
+	}
+
+	confirmStyle := modalBase
+	confirmLabel := "  [ ] Começar Jornada  "
 	if state.Selected == ngConfirm {
-		confirmLabel = "> Começar Jornada <"
+		confirmStyle = confirmActive
+		confirmLabel = "► [x] Começar Jornada ◄"
 	}
-	cancelLabel := "  Voltar  "
+	cancelStyle := modalBase
+	cancelLabel := "  [ ] Voltar  "
 	if state.Selected == ngCancel {
-		cancelLabel = "> Voltar <"
+		cancelStyle = cancelActive
+		cancelLabel = "► [x] Voltar ◄"
 	}
 
-	DrawCentered(s, y+10, width, rowStyle(ngConfirm), confirmLabel)
-	DrawCentered(s, y+11, width, rowStyle(ngCancel), cancelLabel)
+	fillRow(y+11, confirmStyle, confirmLabel)
+	fillRow(y+12, cancelStyle, cancelLabel)
 
-	DrawCentered(s, y+modalH-2, width, theme.Hint, "↑/↓: navegar • ←/→: escolher • Enter: confirmar")
+	fillRow(y+modalH-2, hintStyle, "W/S: navegar │ A/D: escolher │ Enter: confirmar │ Esc: voltar")
 }

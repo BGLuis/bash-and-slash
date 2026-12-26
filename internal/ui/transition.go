@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"math"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 )
 
 // TransitionEffect define uma animação de transição customizável entre telas.
@@ -12,33 +15,110 @@ type TransitionEffect interface {
 	Draw(s tcell.Screen, width, height int, progress float64)
 }
 
+func clampProgress(p float64) float64 {
+	if p < 0 {
+		return 0
+	}
+	if p > 1 {
+		return 1
+	}
+	return p
+}
+
+func safeBlockRune(r, fallback string) string {
+	if r == "" {
+		return fallback
+	}
+	runes := []rune(r)
+	if len(runes) == 0 {
+		return fallback
+	}
+	return string(runes[0])
+}
+
+func easeInOutCubic(p float64) float64 {
+	p = clampProgress(p)
+	if p < 0.5 {
+		return 4 * p * p * p
+	}
+	return 1 - math.Pow(-2*p+2, 3)/2
+}
+
+func shadedStyles(base tcell.Style) (solid, edge1, edge2, edge3 tcell.Style) {
+	solid = base.Foreground(color.NewRGBColor(14, 18, 28)).Background(color.NewRGBColor(14, 18, 28))
+	edge1 = base.Foreground(color.NewRGBColor(62, 52, 88)).Background(color.NewRGBColor(14, 18, 28))
+	edge2 = base.Foreground(color.NewRGBColor(146, 118, 84)).Background(color.NewRGBColor(24, 22, 36))
+	edge3 = base.Foreground(color.NewRGBColor(235, 196, 108))
+	return
+}
+
 // CurtainTransition fecha e abre duas cortinas a partir do topo e da base (padrão).
 type CurtainTransition struct {
 	Rune  string
 	Style tcell.Style
 }
 
-// Draw renderiza o fechamento vertical das cortinas.
+// Draw renderiza o fechamento vertical das cortinas com borda suave de sombreamento em blocos ░▒▓█.
 func (c CurtainTransition) Draw(s tcell.Screen, width, height int, progress float64) {
-	ch := c.Rune
-	if ch == "" {
-		ch = "█"
+	if s == nil || width <= 0 || height <= 0 {
+		return
 	}
-	cover := int(float64(height) * 0.5 * progress)
-	if cover > height {
-		cover = height
+	p := clampProgress(progress)
+	if p <= 0 {
+		return
 	}
+	ch := safeBlockRune(c.Rune, "█")
+	solidLine := strings.Repeat(ch, width)
+	half := (height + 1) / 2
+	cover := int(math.Round(float64(half) * p))
+	if p >= 1 || cover > half {
+		cover = half
+	}
+	if cover <= 0 {
+		return
+	}
+
+	solidSt, edge1St, edge2St, edge3St := shadedStyles(c.Style)
+	edgeLineW := strings.Repeat("▓", width)
+	edgeLineM := strings.Repeat("▒", width)
+	edgeLineL := strings.Repeat("░", width)
+
 	for y := 0; y < cover; y++ {
-		for x := 0; x < width; x++ {
-			s.Put(x, y, ch, c.Style)
-		}
-	}
-	for y := height - cover; y < height; y++ {
-		if y >= 0 {
-			for x := 0; x < width; x++ {
-				s.Put(x, y, ch, c.Style)
+		distFromEdge := cover - 1 - y
+		if p < 1 {
+			switch distFromEdge {
+			case 0:
+				s.PutStrStyled(0, y, edgeLineL, edge3St)
+				continue
+			case 1:
+				s.PutStrStyled(0, y, edgeLineM, edge2St)
+				continue
+			case 2:
+				s.PutStrStyled(0, y, edgeLineW, edge1St)
+				continue
 			}
 		}
+		s.PutStrStyled(0, y, solidLine, solidSt)
+	}
+	for y := height - cover; y < height; y++ {
+		if y < 0 {
+			continue
+		}
+		distFromEdge := y - (height - cover)
+		if p < 1 {
+			switch distFromEdge {
+			case 0:
+				s.PutStrStyled(0, y, edgeLineL, edge3St)
+				continue
+			case 1:
+				s.PutStrStyled(0, y, edgeLineM, edge2St)
+				continue
+			case 2:
+				s.PutStrStyled(0, y, edgeLineW, edge1St)
+				continue
+			}
+		}
+		s.PutStrStyled(0, y, solidLine, solidSt)
 	}
 }
 
@@ -48,19 +128,53 @@ type WipeTransition struct {
 	Style tcell.Style
 }
 
-// Draw renderiza a varredura horizontal.
+// Draw renderiza a varredura horizontal com borda de transição em blocos ▓▒░ e cores RGB.
 func (w WipeTransition) Draw(s tcell.Screen, width, height int, progress float64) {
-	ch := w.Rune
-	if ch == "" {
-		ch = "▓"
+	if s == nil || width <= 0 || height <= 0 {
+		return
 	}
-	cols := int(float64(width) * progress)
-	if cols > width {
+	p := clampProgress(progress)
+	if p <= 0 {
+		return
+	}
+	ch := safeBlockRune(w.Rune, "█")
+	cols := int(math.Round(float64(width) * p))
+	if p >= 1 || cols > width {
 		cols = width
 	}
+	if cols <= 0 {
+		return
+	}
+
+	solidSt, edge1St, edge2St, edge3St := shadedStyles(w.Style)
+	edgeLen := 0
+	if p < 1 {
+		edgeLen = 3
+		if cols < edgeLen {
+			edgeLen = cols
+		}
+	}
+	solidCols := cols - edgeLen
+	solidLine := ""
+	if solidCols > 0 {
+		solidLine = strings.Repeat(ch, solidCols)
+	}
+
 	for y := 0; y < height; y++ {
-		for x := 0; x < cols; x++ {
-			s.Put(x, y, ch, w.Style)
+		if solidCols > 0 {
+			s.PutStrStyled(0, y, solidLine, solidSt)
+		}
+		if p < 1 {
+			if edgeLen >= 3 {
+				s.Put(solidCols, y, "▓", edge1St)
+				s.Put(solidCols+1, y, "▒", edge2St)
+				s.Put(solidCols+2, y, "░", edge3St)
+			} else if edgeLen == 2 {
+				s.Put(solidCols, y, "▒", edge2St)
+				s.Put(solidCols+1, y, "░", edge3St)
+			} else if edgeLen == 1 {
+				s.Put(solidCols, y, "░", edge3St)
+			}
 		}
 	}
 }
@@ -108,6 +222,9 @@ func (t *Transition) Update(dt time.Duration) bool {
 	if !t.Active() {
 		return false
 	}
+	if dt <= 0 {
+		return true
+	}
 	t.elapsed += dt
 	half := t.Duration / 2
 	if !t.midFired && t.elapsed >= half {
@@ -125,7 +242,7 @@ func (t *Transition) Update(dt time.Duration) bool {
 
 // Draw desenha a sobreposição da transição para o quadro atual.
 func (t *Transition) Draw(s tcell.Screen, width, height int) {
-	if !t.Active() || t.Effect == nil || width <= 0 || height <= 0 {
+	if !t.Active() || t.Effect == nil || s == nil || width <= 0 || height <= 0 {
 		return
 	}
 	half := float64(t.Duration) / 2.0
@@ -134,14 +251,9 @@ func (t *Transition) Draw(s tcell.Screen, width, height int) {
 	}
 	var progress float64
 	if float64(t.elapsed) <= half {
-		progress = float64(t.elapsed) / half
+		progress = easeInOutCubic(float64(t.elapsed) / half)
 	} else {
-		progress = 1.0 - (float64(t.elapsed)-half)/half
+		progress = easeInOutCubic(1.0 - (float64(t.elapsed)-half)/half)
 	}
-	if progress < 0 {
-		progress = 0
-	} else if progress > 1 {
-		progress = 1
-	}
-	t.Effect.Draw(s, width, height, progress)
+	t.Effect.Draw(s, width, height, clampProgress(progress))
 }

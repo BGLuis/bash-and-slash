@@ -2,8 +2,10 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
 )
 
 // OptionsAction representa a ação disparada no menu de opções.
@@ -148,63 +150,160 @@ func RenderOptions(s tcell.Screen, state *OptionsState, width, height int) {
 
 	theme := DefaultTheme()
 
+	bgPanel := color.NewRGBColor(18, 22, 34)
+	borderGold := color.NewRGBColor(218, 178, 86)
+	titleGold := color.NewRGBColor(255, 220, 120)
+	textLight := color.NewRGBColor(225, 232, 245)
+	textMuted := color.NewRGBColor(140, 152, 176)
+	activeBg := color.NewRGBColor(44, 62, 102)
+	activeFg := color.NewRGBColor(255, 238, 170)
+	backActiveBg := color.NewRGBColor(102, 42, 48)
+	backActiveFg := color.NewRGBColor(255, 202, 206)
+	barEmptyFg := color.NewRGBColor(54, 64, 86)
+
+	borderStyle := tcell.StyleDefault.Background(bgPanel).Foreground(borderGold)
+	titleStyle := tcell.StyleDefault.Background(bgPanel).Foreground(titleGold).Bold(true)
+	baseStyle := theme.Base.Background(bgPanel).Foreground(textLight)
+	activeStyle := tcell.StyleDefault.Background(activeBg).Foreground(activeFg).Bold(true)
+	backActiveStyle := tcell.StyleDefault.Background(backActiveBg).Foreground(backActiveFg).Bold(true)
+	hintStyle := tcell.StyleDefault.Foreground(textMuted)
+
 	if width >= 4 && height >= 4 {
 		DrawBox(s, 0, 0, width, height, theme.Border)
 	}
 
-	startY := (height - 10) / 2
-	if startY < 1 {
-		startY = 1
-	}
-
-	DrawCentered(s, startY, width, theme.Title, "OPÇÕES")
-
-	panelW := 46
+	panelW := 54
 	if panelW > width-4 {
 		panelW = width - 4
 	}
+	panelH := 13
+	if panelH > height-4 {
+		panelH = height - 4
+	}
+	if panelW < 20 || panelH < 8 {
+		return
+	}
+
 	panelX := (width - panelW) / 2
+	panelY := (height - panelH) / 2
 	if panelX < 1 {
 		panelX = 1
 	}
-
-	rowY := startY + 2
-	rowStyle := func(idx int) tcell.Style {
-		if state.Selected == idx {
-			return theme.Selected
-		}
-		return theme.Base
+	if panelY < 1 {
+		panelY = 1
 	}
 
-	// Idioma (apenas pt-BR por enquanto)
-	DrawText(s, panelX, rowY, rowStyle(optLanguage), fmt.Sprintf("  Idioma:             < %s >  ", state.Settings.Language))
+	for row := panelY; row < panelY+panelH && row < height; row++ {
+		for col := panelX; col < panelX+panelW && col < width; col++ {
+			s.Put(col, row, " ", baseStyle)
+		}
+	}
+	DrawBox(s, panelX, panelY, panelW, panelH, borderStyle)
+	DrawCentered(s, panelY+1, width, titleStyle, "◆ OPÇÕES ◆")
 
-	// Volumes com barra reutilizável DrawBar
+	innerW := panelW - 4
+	innerX := panelX + 2
+	if innerW > 0 {
+		s.PutStrStyled(innerX, panelY+2, strings.Repeat("═", innerW), borderStyle)
+	}
+
+	rowStyle := func(idx int) tcell.Style {
+		if state.Selected == idx {
+			return activeStyle
+		}
+		return baseStyle
+	}
+	prefix := func(idx int) string {
+		if state.Selected == idx {
+			return "►"
+		}
+		return " "
+	}
+
+	rowY := panelY + 4
+
+	// Idioma (apenas pt-BR por enquanto)
+	langStyle := rowStyle(optLanguage)
+	s.PutStrStyled(innerX, rowY, fmt.Sprintf("%-*s", innerW, ""), langStyle)
+	s.PutStrStyled(innerX, rowY, fmt.Sprintf("%s %-12s ◄ %s ►", prefix(optLanguage), "Idioma:", state.Settings.Language), langStyle)
+
+	// Volumes com barra em blocos █▓▒░ e cores RGB
+	barW := 16
+	if innerW < 42 {
+		barW = innerW - 26
+		if barW < 4 {
+			barW = 4
+		}
+	}
+	drawShadedBar := func(bx, by, w, val int, bg tcell.Color) {
+		filledFloat := float64(w) * float64(val) / 100.0
+		full := int(filledFloat)
+		frac := filledFloat - float64(full)
+		for i := 0; i < w; i++ {
+			ratio := float64(i) / float64(w)
+			fillColor := color.NewRGBColor(
+				int32(70+ratio*160),
+				int32(200-ratio*40),
+				int32(110-ratio*50),
+			)
+			stFill := tcell.StyleDefault.Background(bg).Foreground(fillColor)
+			stEmpty := tcell.StyleDefault.Background(bg).Foreground(barEmptyFg)
+			switch {
+			case i < full:
+				s.Put(bx+i, by, "█", stFill)
+			case i == full && frac >= 0.75:
+				s.Put(bx+i, by, "▓", stFill)
+			case i == full && frac >= 0.50:
+				s.Put(bx+i, by, "▒", stFill)
+			case i == full && frac >= 0.25:
+				s.Put(bx+i, by, "░", stFill)
+			default:
+				s.Put(bx+i, by, "░", stEmpty)
+			}
+		}
+	}
+
 	volumes := []struct {
 		idx   int
 		label string
 		val   int
 	}{
-		{optMusic, "Música:          ", state.Settings.MusicVolume},
-		{optEnemies, "Inimigos:        ", state.Settings.EnemyVolume},
-		{optDialogs, "Diálogos:        ", state.Settings.DialogVolume},
+		{optMusic, "Música:", state.Settings.MusicVolume},
+		{optEnemies, "Inimigos:", state.Settings.EnemyVolume},
+		{optDialogs, "Diálogos:", state.Settings.DialogVolume},
 	}
 	for i, item := range volumes {
 		y := rowY + 2 + i
-		DrawText(s, panelX, y, rowStyle(item.idx), "  "+item.label)
-		DrawBar(s, panelX+19, y, 16, float64(item.val)/100.0, theme.BarFill, theme.BarEmpty)
-		DrawText(s, panelX+36, y, rowStyle(item.idx), fmt.Sprintf(" %3d%%  ", item.val))
+		st := rowStyle(item.idx)
+		bg := bgPanel
+		if state.Selected == item.idx {
+			bg = activeBg
+		}
+		s.PutStrStyled(innerX, y, fmt.Sprintf("%-*s", innerW, ""), st)
+		s.PutStrStyled(innerX, y, fmt.Sprintf("%s %-12s ", prefix(item.idx), item.label), st)
+		drawShadedBar(innerX+15, y, barW, item.val, bg)
+		s.PutStrStyled(innerX+16+barW, y, fmt.Sprintf("%3d%%", item.val), st)
+	}
+
+	if innerW > 0 && rowY+5 < panelY+panelH-1 {
+		s.PutStrStyled(innerX, rowY+5, strings.Repeat("─", innerW), borderStyle)
 	}
 
 	// Botão Voltar
-	backLabel := "  Voltar  "
+	backStyle := baseStyle
+	backLabel := "  [ ] Voltar  "
 	if state.Selected == optBack {
-		backLabel = "> Voltar <"
+		backStyle = backActiveStyle
+		backLabel = "► [x] Voltar ◄"
 	}
-	DrawCentered(s, rowY+6, width, rowStyle(optBack), backLabel)
+	backY := rowY + 6
+	if backY < panelY+panelH-1 {
+		s.PutStrStyled(innerX, backY, fmt.Sprintf("%-*s", innerW, ""), backStyle)
+		DrawCentered(s, backY, width, backStyle, backLabel)
+	}
 
-	hint := "↑/↓: navegar  •  ←/→ ou A/D: ajustar  •  Esc/Q: voltar"
+	hint := "W/S: navegar │ A/D: ajustar │ Esc/Q: voltar"
 	if height-2 >= 0 {
-		DrawCentered(s, height-2, width, theme.Hint, hint)
+		DrawCentered(s, height-2, width, hintStyle, hint)
 	}
 }
