@@ -50,7 +50,99 @@ type GameState struct {
 	holdRight    time.Duration
 	padX         float64
 	padY         float64
-	Objects      []worldObj
+	FacingX      float64
+	FacingY      float64
+	Weapon       Weapon
+	Enemies      []*Enemy
+	SessionKills        int
+	TotalKills          int
+	SessionKillsByEnemy map[string]int
+	TotalKillsByEnemy   map[string]int
+	attackCooldown      time.Duration
+	slashTimer       time.Duration
+	enemyHitCooldown time.Duration
+	Objects          []worldObj
+}
+
+// Attack executa um golpe com a arma equipada nos inimigos dentro do alcance.
+func (g *GameState) Attack() {
+	if g.attackCooldown > 0 || g.HP <= 0 {
+		return
+	}
+	cd := g.Weapon.Cooldown
+	if cd <= 0 {
+		cd = 350 * time.Millisecond
+	}
+	g.attackCooldown = cd
+	g.slashTimer = 140 * time.Millisecond
+
+	reach := int(math.Round(g.Weapon.Range))
+	if reach < 1 {
+		reach = 4
+	}
+	fx, fy := g.FacingX, g.FacingY
+	if fx == 0 && fy == 0 {
+		fx = 1
+	}
+
+	for _, e := range g.Enemies {
+		if e == nil || e.HP <= 0 {
+			continue
+		}
+		hit := false
+		for step := 1; step <= reach; step++ {
+			sx := g.PlayerX + fx*float64(step)
+			sy := g.PlayerY + fy*float64(step)
+			if sx >= e.X-0.6 && sx <= e.X+float64(e.Width)+0.6 &&
+				sy >= e.Y-0.6 && sy <= e.Y+float64(e.Height)+0.6 {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			e.HP -= g.Weapon.Damage
+			if e.HP <= 0 {
+				e.HP = 0
+				g.RecordEnemyKill(e.Name)
+				if e.Tier == EnemyElite {
+					g.Gold += 20
+				} else if e.Tier == EnemyBoss {
+					g.Gold += 100
+				} else {
+					g.Gold += 5
+				}
+			}
+		}
+	}
+}
+
+// RecordEnemyKill incrementa o contador total e por tipo de inimigo na sessão atual.
+func (g *GameState) RecordEnemyKill(enemyName string) {
+	g.SessionKills++
+	if g.SessionKillsByEnemy == nil {
+		g.SessionKillsByEnemy = map[string]int{}
+	}
+	g.SessionKillsByEnemy[enemyName]++
+}
+
+// RecordKill incrementa o contador temporário da partida/nível atual.
+func (g *GameState) RecordKill() {
+	g.RecordEnemyKill("unknown")
+}
+
+// CommitKills soma os abates da sessão ao total global e zera os contadores temporários.
+// Deve ser chamado apenas ao finalizar o nível ou ao morrer, antes de salvar.
+func (g *GameState) CommitKills() int {
+	g.TotalKills += g.SessionKills
+	if g.TotalKillsByEnemy == nil {
+		g.TotalKillsByEnemy = map[string]int{}
+	}
+	for name, count := range g.SessionKillsByEnemy {
+		g.TotalKillsByEnemy[name] += count
+	}
+	g.SessionKills = 0
+	g.SessionKillsByEnemy = map[string]int{}
+	return g.TotalKills
 }
 
 // SetGamepadAxis define os eixos analógicos (-1.0 a 1.0) vindos do joystick.
@@ -70,11 +162,11 @@ func NewGamePlayState(name, professionID string, level, gold int, powerInput str
 	if level < 1 {
 		level = 1
 	}
-	objs := []worldObj{
-		{X: WorldWidth/2 + 6, Y: WorldHeight/2, Kind: "slime"},
-		{X: WorldWidth/2 - 10, Y: WorldHeight/2 + 4, Kind: "slime"},
-		{X: WorldWidth/2 + 16, Y: WorldHeight/2 - 6, Kind: "slime"},
-	}
+	cx := float64(WorldWidth / 2)
+	cy := float64(WorldHeight / 2)
+	slime1, _ := NewEnemy("Slime", EnemyNormal, cx+6, cy, 2, 1, 20, 4, []string{"oo"}, ChaseMove(3.0, 12.0), MeleeAttack(1.5))
+	slime2, _ := NewEnemy("Slime", EnemyNormal, cx-10, cy+4, 2, 1, 20, 4, []string{"oo"}, PatrolMove(cx-14, cx-6, 2.5), MeleeAttack(1.5))
+	elite, _ := NewEnemy("Rei Slime", EnemyElite, cx+16, cy-6, 4, 2, 60, 10, []string{"/oo\\", "\\__/"}, PatrolMove(cx+12, cx+20, 2.0), MeleeAttack(2.0))
 	return &GameState{
 		Name:         name,
 		ProfessionID: professionID,
@@ -83,11 +175,16 @@ func NewGamePlayState(name, professionID string, level, gold int, powerInput str
 		MaxHP:        100,
 		Gold:         gold,
 		PowerInput:   powerInput,
-		PlayerX:      float64(WorldWidth / 2),
-		PlayerY:      float64(WorldHeight / 2),
-		CamX:         float64(WorldWidth / 2),
-		CamY:         float64(WorldHeight / 2),
-		Objects:      objs,
+		PlayerX:      cx,
+		PlayerY:      cy,
+		CamX:         cx,
+		CamY:         cy,
+		FacingX:             1,
+		FacingY:             0,
+		Weapon:              NewStickWeapon(),
+		SessionKillsByEnemy: map[string]int{},
+		TotalKillsByEnemy:   map[string]int{},
+		Enemies:             []*Enemy{slime1, slime2, elite},
 	}
 }
 
@@ -100,6 +197,8 @@ func (g *GameState) HandleKey(ev *tcell.EventKey) GameAction {
 	switch ev.Key() {
 	case tcell.KeyEsc:
 		return GameBackToMenu
+	case tcell.KeyEnter:
+		g.Attack()
 	case tcell.KeyUp:
 		g.holdUp = holdDuration
 	case tcell.KeyDown:
@@ -130,6 +229,8 @@ func (g *GameState) HandleKey(ev *tcell.EventKey) GameAction {
 		case "3":
 			g.holdDown = holdDuration
 			g.holdRight = holdDuration
+		case " ", "j", "J":
+			g.Attack()
 		}
 	}
 	return GameNone
@@ -167,6 +268,9 @@ func (g *GameState) Update(dt time.Duration) {
 	decayTimer(&g.holdDown)
 	decayTimer(&g.holdLeft)
 	decayTimer(&g.holdRight)
+	decayTimer(&g.attackCooldown)
+	decayTimer(&g.slashTimer)
+	decayTimer(&g.enemyHitCooldown)
 
 	// Soma o analógico/D-pad do joystick quando estiver ativo
 	if math.Abs(g.padX) > 0 || math.Abs(g.padY) > 0 {
@@ -179,6 +283,10 @@ func (g *GameState) Update(dt time.Duration) {
 	if mag > 1.0 {
 		dx /= mag
 		dy /= mag
+	}
+	if mag > 0.05 {
+		g.FacingX = dx / math.Hypot(dx, dy)
+		g.FacingY = dy / math.Hypot(dx, dy)
 	}
 
 	const speed = 14.0
@@ -215,6 +323,34 @@ func (g *GameState) Update(dt time.Duration) {
 		g.VelY = 0
 	}
 
+	// Atualiza inimigos (comportamentos genéricos de movimento e ataque)
+	for _, e := range g.Enemies {
+		if e == nil || e.HP <= 0 {
+			continue
+		}
+		if e.Move != nil {
+			e.Move(e, g.PlayerX, g.PlayerY, dt)
+		}
+		e.Clamp()
+		if g.enemyHitCooldown <= 0 && g.HP > 0 {
+			dmg := 0
+			if e.Attack != nil {
+				if d, ok := e.Attack(e, g.PlayerX, g.PlayerY); ok {
+					dmg = d
+				}
+			} else if e.OverlapsPlayer(g.PlayerX, g.PlayerY, 1, 1) {
+				dmg = e.Damage
+			}
+			if dmg > 0 {
+				g.HP -= dmg
+				if g.HP < 0 {
+					g.HP = 0
+				}
+				g.enemyHitCooldown = 600 * time.Millisecond
+			}
+		}
+	}
+
 	// Câmera acompanha suavemente o jogador
 	follow := 1.0 - math.Exp(-14.0*sec)
 	g.CamX += (g.PlayerX - g.CamX) * follow
@@ -248,7 +384,6 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	groundDot := tcell.StyleDefault.Foreground(color.NewRGBColor(42, 68, 44)).Background(color.Reset)
 	treeLeaf := tcell.StyleDefault.Foreground(color.NewRGBColor(48, 148, 62)).Background(color.Reset)
 	treeTrunk := tcell.StyleDefault.Foreground(color.NewRGBColor(120, 82, 46)).Background(color.Reset)
-	enemyStyle := tcell.StyleDefault.Foreground(color.NewRGBColor(235, 95, 95)).Background(color.Reset)
 	borderStyle := tcell.StyleDefault.Foreground(color.NewRGBColor(120, 100, 68)).Background(color.Reset)
 
 	// Área de jogo (esquerda) — câmera sempre centrada no jogador
@@ -289,34 +424,38 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 		}
 	}
 
-	// Objetos e inimigos do mapa (apenas o que cai dentro da viewport)
-	for _, obj := range state.Objects {
-		sx := obj.X - camX
-		sy := obj.Y - camY
-		px, py := 1+sx, 1+sy
-		switch obj.Kind {
-		case "tree":
-			if px >= 1 && px+2 < arenaW-1 && py >= 2 && py < height-1 {
-				DrawText(s, px, py-1, treeLeaf, "▓▒▓")
-				DrawText(s, px+1, py, treeTrunk, "│")
-			}
-		case "grass":
-			if px >= 1 && px < arenaW-1 && py >= 1 && py < height-1 {
-				DrawText(s, px, py, grassStyle, "w")
-			}
-		case "slime":
-			if px >= 1 && px+4 < arenaW-1 && py >= 1 && py+1 < height-1 {
-				DrawText(s, px, py, enemyStyle, "(o_o)")
-				DrawText(s, px, py+1, theme.Hint, "Slime")
-			}
-		}
+	// Inimigos do mapa com barra de vida acima deles
+	for _, e := range state.Enemies {
+		RenderEnemy(s, e, camX, camY, arenaW, height)
 	}
 
 	// Jogador sempre desenhado no centro da área visível
 	centerX := 1 + innerW/2
 	centerY := 1 + innerH/2
 	if centerX >= 1 && centerX < arenaW-1 && centerY >= 1 && centerY < height-1 {
-		DrawText(s, centerX, centerY, theme.Accent, "@")
+		playerStyle := theme.Accent
+		if state.HP <= 0 {
+			playerStyle = theme.Danger
+		}
+		DrawText(s, centerX, centerY, playerStyle, "@")
+		if state.slashTimer > 0 && state.Weapon.Glyph != 0 {
+			glyph := string(state.Weapon.Glyph)
+			fx, fy := state.FacingX, state.FacingY
+			if fx == 0 && fy == 0 {
+				fx = 1
+			}
+			reach := int(math.Round(state.Weapon.Range))
+			if reach < 1 {
+				reach = 4
+			}
+			for step := 1; step <= reach; step++ {
+				sx := centerX + int(math.Round(fx*float64(step)))
+				sy := centerY + int(math.Round(fy*float64(step)))
+				if sx >= 1 && sx < arenaW-1 && sy >= 1 && sy < height-1 {
+					DrawText(s, sx, sy, theme.Title, glyph)
+				}
+			}
+		}
 	}
 
 	// Painel lateral direito (personagem maior + informações)
@@ -339,6 +478,9 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 		DrawText(s, spriteX, spriteY+7, theme.Base, " | |   | | ")
 		DrawText(s, spriteX, spriteY+8, theme.Base, " o       o ")
 		DrawText(s, spriteX+4, spriteY+8, theme.Farm, "[*]")
+		if state.Weapon.Glyph != 0 {
+			DrawText(s, spriteX+11, spriteY+7, theme.Title, string(state.Weapon.Glyph))
+		}
 		DrawText(s, spriteX, spriteY+9, theme.Base, "   |   |   ")
 		DrawText(s, spriteX, spriteY+10, theme.Base, "   | | |   ")
 		DrawText(s, spriteX, spriteY+11, theme.Base, "  _| |_|_  ")
@@ -373,6 +515,10 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	line("Classe", strings.ToUpper(state.ProfessionID), theme.Accent)
 	line("Nível", fmt.Sprintf("%d", state.Level), theme.Title)
 	line("Ouro", fmt.Sprintf("%d", state.Gold), theme.Title)
+	line("Abates", fmt.Sprintf("%d (%d)", state.SessionKills, state.TotalKills), theme.Danger)
+	if state.Weapon.Name != "" {
+		line("Arma", state.Weapon.Name, theme.Accent)
+	}
 	line("Pos", fmt.Sprintf("%d,%d", int(math.Round(state.PlayerX)), int(math.Round(state.PlayerY))), theme.Hint)
 
 	// Barra de HP
