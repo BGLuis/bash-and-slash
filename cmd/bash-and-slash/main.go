@@ -9,6 +9,7 @@ import (
 
 	"github.com/BGLuis/bash-and-slash/internal/config"
 	"github.com/BGLuis/bash-and-slash/internal/i18n"
+	"github.com/BGLuis/bash-and-slash/internal/input"
 	"github.com/BGLuis/bash-and-slash/internal/storage"
 	"github.com/BGLuis/bash-and-slash/internal/ui"
 	"github.com/gdamore/tcell/v3"
@@ -105,6 +106,8 @@ func main() {
 	godCinematic := ui.NewGodCinematicState()
 	savesMenu := ui.NewSavesState(nil)
 	game := ui.NewGamePlayState("Aventureiro", "clt", 1, 0, "")
+	pad := input.OpenAllJoysticks()
+	defer pad.Close()
 	var transition *ui.Transition
 
 	startTransition := func(next screenID) {
@@ -131,89 +134,115 @@ func main() {
 	w, h := s.Size()
 	lastTick := time.Now()
 
+	handleKey := func(ev *tcell.EventKey) bool {
+		if transition.Active() {
+			return false
+		}
+		switch current {
+		case screenMenu:
+			switch menu.HandleKey(ev) {
+			case ui.MenuQuit:
+				return true
+			case ui.MenuStart:
+				current = screenNewGame
+			case ui.MenuOptions:
+				startTransition(screenOptions)
+			case ui.MenuContinue:
+				saves, _ := store.ListSaves()
+				savesMenu = ui.NewSavesState(saves)
+				startTransition(screenSaves)
+			}
+		case screenNewGame:
+			switch newGame.HandleKey(ev) {
+			case ui.NewGameCancel:
+				current = screenMenu
+			case ui.NewGameConfirm:
+				dialogs, _ := i18n.LoadEvent("assets/dialogs", options.Settings.Language, "god_intro")
+				godCinematic.Reset()
+				godCinematic.Configure(newGame.SelectedProfession().ID, dialogs)
+				startTransition(screenGodCinematic)
+			}
+		case screenGodCinematic:
+			if godCinematic.HandleKey(ev) == ui.GodCinematicDone {
+				saveIntro()
+				startTransition(screenGame)
+			}
+		case screenSaves:
+			switch savesMenu.HandleKey(ev) {
+			case ui.SavesBack:
+				startTransition(screenMenu)
+			case ui.SavesLoad:
+				if save := savesMenu.SelectedSave(); save != nil {
+					var data map[string]string
+					_ = json.Unmarshal([]byte(save.DataJSON), &data)
+					game = ui.NewGamePlayState(save.Name, save.Profession, save.Level, save.Gold, data["power_input"])
+					startTransition(screenGame)
+				}
+			case ui.SavesDelete:
+				if save := savesMenu.SelectedSave(); save != nil {
+					_ = store.DeleteSave(save.Slot)
+					saves, _ := store.ListSaves()
+					savesMenu.SetSaves(saves)
+					menu = ui.NewMenuState(len(saves) > 0)
+				}
+			case ui.SavesDuplicate:
+				if save := savesMenu.SelectedSave(); save != nil {
+					_, _ = store.DuplicateSave(save.Slot)
+					saves, _ := store.ListSaves()
+					savesMenu.SetSaves(saves)
+					menu = ui.NewMenuState(len(saves) > 0)
+				}
+			case ui.SavesRename:
+				if save := savesMenu.SelectedSave(); save != nil {
+					_ = store.RenameSave(save.Slot, strings.TrimSpace(savesMenu.RenameInput))
+					saves, _ := store.ListSaves()
+					savesMenu.SetSaves(saves)
+				}
+			}
+		case screenGame:
+			if game.HandleKey(ev) == ui.GameBackToMenu {
+				startTransition(screenMenu)
+			}
+		case screenOptions:
+			switch options.HandleKey(ev) {
+			case ui.OptionsChanged:
+				saveSettings(store, options.Settings)
+			case ui.OptionsBack:
+				startTransition(screenMenu)
+			}
+		}
+		return false
+	}
+
 	for {
 		select {
+		case pev := <-pad.Events():
+			var kev *tcell.EventKey
+			switch pev {
+			case input.PadUp:
+				kev = tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone)
+			case input.PadDown:
+				kev = tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone)
+			case input.PadLeft:
+				kev = tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone)
+			case input.PadRight:
+				kev = tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone)
+			case input.PadConfirm:
+				kev = tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+			case input.PadBack:
+				kev = tcell.NewEventKey(tcell.KeyEsc, "", tcell.ModNone)
+			}
+			if kev != nil && handleKey(kev) {
+				return
+			}
 		case ev := <-s.EventQ():
 			switch ev := ev.(type) {
 			case *tcell.EventResize:
 				w, h = ev.Size()
 				s.Sync()
 			case *tcell.EventKey:
-				if transition.Active() {
-					continue
-				}
-				switch current {
-				case screenMenu:
-					switch menu.HandleKey(ev) {
-					case ui.MenuQuit:
-						return
-					case ui.MenuStart:
-						current = screenNewGame
-					case ui.MenuOptions:
-						startTransition(screenOptions)
-					case ui.MenuContinue:
-						saves, _ := store.ListSaves()
-						savesMenu = ui.NewSavesState(saves)
-						startTransition(screenSaves)
-					}
-				case screenNewGame:
-					switch newGame.HandleKey(ev) {
-					case ui.NewGameCancel:
-						current = screenMenu
-					case ui.NewGameConfirm:
-						dialogs, _ := i18n.LoadEvent("assets/dialogs", options.Settings.Language, "god_intro")
-						godCinematic.Reset()
-						godCinematic.Configure(newGame.SelectedProfession().ID, dialogs)
-						startTransition(screenGodCinematic)
-					}
-				case screenGodCinematic:
-					if godCinematic.HandleKey(ev) == ui.GodCinematicDone {
-						saveIntro()
-						startTransition(screenGame)
-					}
-				case screenSaves:
-					switch savesMenu.HandleKey(ev) {
-					case ui.SavesBack:
-						startTransition(screenMenu)
-					case ui.SavesLoad:
-						if save := savesMenu.SelectedSave(); save != nil {
-							var data map[string]string
-							_ = json.Unmarshal([]byte(save.DataJSON), &data)
-							game = ui.NewGamePlayState(save.Name, save.Profession, save.Level, save.Gold, data["power_input"])
-							startTransition(screenGame)
-						}
-					case ui.SavesDelete:
-						if save := savesMenu.SelectedSave(); save != nil {
-							_ = store.DeleteSave(save.Slot)
-							saves, _ := store.ListSaves()
-							savesMenu.SetSaves(saves)
-							menu = ui.NewMenuState(len(saves) > 0)
-						}
-					case ui.SavesDuplicate:
-						if save := savesMenu.SelectedSave(); save != nil {
-							_, _ = store.DuplicateSave(save.Slot)
-							saves, _ := store.ListSaves()
-							savesMenu.SetSaves(saves)
-							menu = ui.NewMenuState(len(saves) > 0)
-						}
-					case ui.SavesRename:
-						if save := savesMenu.SelectedSave(); save != nil {
-							_ = store.RenameSave(save.Slot, strings.TrimSpace(savesMenu.RenameInput))
-							saves, _ := store.ListSaves()
-							savesMenu.SetSaves(saves)
-						}
-					}
-				case screenGame:
-					if game.HandleKey(ev) == ui.GameBackToMenu {
-						startTransition(screenMenu)
-					}
-				case screenOptions:
-					switch options.HandleKey(ev) {
-					case ui.OptionsChanged:
-						saveSettings(store, options.Settings)
-					case ui.OptionsBack:
-						startTransition(screenMenu)
-					}
+				if handleKey(ev) {
+					return
 				}
 			}
 		case now := <-ticker.C:
@@ -226,6 +255,10 @@ func main() {
 					saveIntro()
 					startTransition(screenGame)
 				}
+			} else if current == screenGame {
+				ax, ay := pad.Axis()
+				game.SetGamepadAxis(ax, ay)
+				game.Update(dt)
 			}
 
 			s.Clear()

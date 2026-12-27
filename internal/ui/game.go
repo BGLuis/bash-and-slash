@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
@@ -36,9 +38,25 @@ type GameState struct {
 	MaxHP        int
 	Gold         int
 	PowerInput   string
-	PlayerX      int
-	PlayerY      int
+	PlayerX      float64
+	PlayerY      float64
+	VelX         float64
+	VelY         float64
+	CamX         float64
+	CamY         float64
+	holdUp       time.Duration
+	holdDown     time.Duration
+	holdLeft     time.Duration
+	holdRight    time.Duration
+	padX         float64
+	padY         float64
 	Objects      []worldObj
+}
+
+// SetGamepadAxis define os eixos analógicos (-1.0 a 1.0) vindos do joystick.
+func (g *GameState) SetGamepadAxis(x, y float64) {
+	g.padX = x
+	g.padY = y
 }
 
 // NewGamePlayState cria o estado inicial da tela de jogo.
@@ -65,53 +83,142 @@ func NewGamePlayState(name, professionID string, level, gold int, powerInput str
 		MaxHP:        100,
 		Gold:         gold,
 		PowerInput:   powerInput,
-		PlayerX:      WorldWidth / 2,
-		PlayerY:      WorldHeight / 2,
+		PlayerX:      float64(WorldWidth / 2),
+		PlayerY:      float64(WorldHeight / 2),
+		CamX:         float64(WorldWidth / 2),
+		CamY:         float64(WorldHeight / 2),
 		Objects:      objs,
 	}
 }
 
-// HandleKey processa movimento no mapa e retorno ao menu.
+// HandleKey processa movimento (incluindo diagonal) no mapa e retorno ao menu.
 func (g *GameState) HandleKey(ev *tcell.EventKey) GameAction {
 	if ev == nil {
 		return GameNone
 	}
+	const holdDuration = 300 * time.Millisecond
 	switch ev.Key() {
 	case tcell.KeyEsc:
 		return GameBackToMenu
 	case tcell.KeyUp:
-		g.PlayerY--
+		g.holdUp = holdDuration
 	case tcell.KeyDown:
-		g.PlayerY++
+		g.holdDown = holdDuration
 	case tcell.KeyLeft:
-		g.PlayerX--
+		g.holdLeft = holdDuration
 	case tcell.KeyRight:
-		g.PlayerX++
+		g.holdRight = holdDuration
 	case tcell.KeyRune:
 		switch ev.Str() {
-		case "w", "W":
-			g.PlayerY--
-		case "s", "S":
-			g.PlayerY++
-		case "a", "A":
-			g.PlayerX--
-		case "d", "D":
-			g.PlayerX++
+		case "w", "W", "8":
+			g.holdUp = holdDuration
+		case "s", "S", "2":
+			g.holdDown = holdDuration
+		case "a", "A", "4":
+			g.holdLeft = holdDuration
+		case "d", "D", "6":
+			g.holdRight = holdDuration
+		case "7":
+			g.holdUp = holdDuration
+			g.holdLeft = holdDuration
+		case "9":
+			g.holdUp = holdDuration
+			g.holdRight = holdDuration
+		case "1":
+			g.holdDown = holdDuration
+			g.holdLeft = holdDuration
+		case "3":
+			g.holdDown = holdDuration
+			g.holdRight = holdDuration
 		}
 	}
+	return GameNone
+}
+
+// Update atualiza posição e câmera com interpolação suave a 60 FPS.
+func (g *GameState) Update(dt time.Duration) {
+	sec := dt.Seconds()
+	if sec <= 0 || sec > 0.1 {
+		sec = 1.0 / 60.0
+	}
+
+	decayTimer := func(t *time.Duration) {
+		if *t > dt {
+			*t -= dt
+		} else {
+			*t = 0
+		}
+	}
+
+	var dx, dy float64
+	if g.holdLeft > 0 {
+		dx -= 1
+	}
+	if g.holdRight > 0 {
+		dx += 1
+	}
+	if g.holdUp > 0 {
+		dy -= 1
+	}
+	if g.holdDown > 0 {
+		dy += 1
+	}
+	decayTimer(&g.holdUp)
+	decayTimer(&g.holdDown)
+	decayTimer(&g.holdLeft)
+	decayTimer(&g.holdRight)
+
+	// Soma o analógico/D-pad do joystick quando estiver ativo
+	if math.Abs(g.padX) > 0 || math.Abs(g.padY) > 0 {
+		dx += g.padX
+		dy += g.padY
+	}
+
+	// Normaliza movimento combinado se passar de 1.0
+	mag := math.Hypot(dx, dy)
+	if mag > 1.0 {
+		dx /= mag
+		dy /= mag
+	}
+
+	const speed = 14.0
+	targetVX := dx * speed * 1.4
+	targetVY := dy * speed
+	accel := 1.0 - math.Exp(-18.0*sec)
+	g.VelX += (targetVX - g.VelX) * accel
+	g.VelY += (targetVY - g.VelY) * accel
+
+	g.PlayerX += g.VelX * sec
+	g.PlayerY += g.VelY * sec
+
+	if math.Abs(g.VelX) < 0.05 && targetVX == 0 {
+		g.VelX = 0
+	}
+	if math.Abs(g.VelY) < 0.05 && targetVY == 0 {
+		g.VelY = 0
+	}
+
 	if g.PlayerX < 0 {
 		g.PlayerX = 0
+		g.VelX = 0
 	}
-	if g.PlayerX >= WorldWidth {
-		g.PlayerX = WorldWidth - 1
+	if g.PlayerX >= float64(WorldWidth) {
+		g.PlayerX = float64(WorldWidth - 1)
+		g.VelX = 0
 	}
 	if g.PlayerY < 0 {
 		g.PlayerY = 0
+		g.VelY = 0
 	}
-	if g.PlayerY >= WorldHeight {
-		g.PlayerY = WorldHeight - 1
+	if g.PlayerY >= float64(WorldHeight) {
+		g.PlayerY = float64(WorldHeight - 1)
+		g.VelY = 0
 	}
-	return GameNone
+
+	// Câmera acompanha suavemente o jogador
+	follow := 1.0 - math.Exp(-14.0*sec)
+	g.CamX += (g.PlayerX - g.CamX) * follow
+	g.CamY += (g.PlayerY - g.CamY) * follow
 }
 
 // RenderGame renderiza a câmera centrada no jogador à esquerda e o painel do personagem à direita.
@@ -147,8 +254,8 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 
 	innerW := arenaW - 2
 	innerH := height - 2
-	camX := state.PlayerX - innerW/2
-	camY := state.PlayerY - innerH/2
+	camX := int(math.Round(state.CamX)) - innerW/2
+	camY := int(math.Round(state.CamY)) - innerH/2
 
 	// Chão e limites reais do mapa visíveis dentro da câmera
 	for sy := 0; sy < innerH; sy++ {
@@ -245,7 +352,7 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	line("Classe", strings.ToUpper(state.ProfessionID), theme.Accent)
 	line("Nível", fmt.Sprintf("%d", state.Level), theme.Title)
 	line("Ouro", fmt.Sprintf("%d", state.Gold), theme.Title)
-	line("Pos", fmt.Sprintf("%d,%d", state.PlayerX, state.PlayerY), theme.Hint)
+	line("Pos", fmt.Sprintf("%d,%d", int(math.Round(state.PlayerX)), int(math.Round(state.PlayerY))), theme.Hint)
 
 	// Barra de HP
 	if infoY+1 < height-2 {
