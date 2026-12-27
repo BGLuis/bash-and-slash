@@ -74,7 +74,7 @@ func (g *GameState) Attack() {
 		cd = 350 * time.Millisecond
 	}
 	g.attackCooldown = cd
-	g.slashTimer = 140 * time.Millisecond
+	g.slashTimer = 200 * time.Millisecond
 
 	reach := int(math.Round(g.Weapon.Range))
 	if reach < 1 {
@@ -296,8 +296,24 @@ func (g *GameState) Update(dt time.Duration) {
 	g.VelX += (targetVX - g.VelX) * accel
 	g.VelY += (targetVY - g.VelY) * accel
 
+	// Move o jogador resolvendo colisão AABB em cada eixo contra todo o corpo dos inimigos
+	prevX, prevY := g.PlayerX, g.PlayerY
 	g.PlayerX += g.VelX * sec
+	for _, e := range g.Enemies {
+		if e != nil && e.HP > 0 && e.OverlapsPlayer(g.PlayerX, g.PlayerY, 1, 1) {
+			g.PlayerX = prevX
+			g.VelX = 0
+			break
+		}
+	}
 	g.PlayerY += g.VelY * sec
+	for _, e := range g.Enemies {
+		if e != nil && e.HP > 0 && e.OverlapsPlayer(g.PlayerX, g.PlayerY, 1, 1) {
+			g.PlayerY = prevY
+			g.VelY = 0
+			break
+		}
+	}
 
 	if math.Abs(g.VelX) < 0.05 && targetVX == 0 {
 		g.VelX = 0
@@ -323,15 +339,31 @@ func (g *GameState) Update(dt time.Duration) {
 		g.VelY = 0
 	}
 
-	// Atualiza inimigos (comportamentos genéricos de movimento e ataque)
-	for _, e := range g.Enemies {
+	// Atualiza inimigos (comportamentos genéricos de movimento, colisão e ataque)
+	for i, e := range g.Enemies {
 		if e == nil || e.HP <= 0 {
 			continue
 		}
+		prevEX, prevEY := e.X, e.Y
 		if e.Move != nil {
 			e.Move(e, g.PlayerX, g.PlayerY, dt)
 		}
 		e.Clamp()
+		blocked := e.OverlapsPlayer(g.PlayerX, g.PlayerY, 1, 1)
+		if !blocked {
+			for j, other := range g.Enemies {
+				if i == j || other == nil || other.HP <= 0 {
+					continue
+				}
+				if e.OverlapsEnemy(other) {
+					blocked = true
+					break
+				}
+			}
+		}
+		if blocked {
+			e.X, e.Y = prevEX, prevEY
+		}
 		if g.enemyHitCooldown <= 0 && g.HP > 0 {
 			dmg := 0
 			if e.Attack != nil {

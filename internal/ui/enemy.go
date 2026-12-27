@@ -167,11 +167,22 @@ func ChaseMove(speed, aggroRange float64) MoveBehavior {
 	}
 }
 
-// MeleeAttack returns an AttackBehavior that hits when the target is within attackRange.
+// MeleeAttack returns an AttackBehavior that hits when the target's 1x1 AABB
+// is within attackRange of the enemy's full AABB.
 func MeleeAttack(attackRange float64) AttackBehavior {
 	return func(e *Enemy, targetX, targetY float64) (int, bool) {
-		dx := targetX - (e.X + float64(e.Width)/2)
-		dy := targetY - (e.Y + float64(e.Height)/2)
+		dx := 0.0
+		if targetX+1 < e.X {
+			dx = e.X - (targetX + 1)
+		} else if targetX > e.X+float64(e.Width) {
+			dx = targetX - (e.X + float64(e.Width))
+		}
+		dy := 0.0
+		if targetY+1 < e.Y {
+			dy = e.Y - (targetY + 1)
+		} else if targetY > e.Y+float64(e.Height) {
+			dy = targetY - (e.Y + float64(e.Height))
+		}
 		if math.Hypot(dx, dy) <= attackRange {
 			return e.Damage, true
 		}
@@ -185,8 +196,8 @@ func RenderEnemy(s tcell.Screen, e *Enemy, camX, camY, arenaW, height int) {
 		return
 	}
 
-	sx := int(math.Round(e.X)) - camX
-	sy := int(math.Round(e.Y)) - camY
+	sx := 1 + int(math.Round(e.X)) - camX
+	sy := 1 + int(math.Round(e.Y)) - camY
 
 	hpColor := color.NewHexColor(0xef4444)
 	if e.Tier == EnemyElite {
@@ -199,7 +210,7 @@ func RenderEnemy(s tcell.Screen, e *Enemy, camX, camY, arenaW, height int) {
 
 	// Draw HP bar/value directly above the enemy sprite.
 	hpY := sy - 1
-	if hpY >= 0 && hpY < height {
+	if hpY >= 1 && hpY < height-1 {
 		barW := e.Width
 		if barW < 3 {
 			barW = 3
@@ -218,7 +229,7 @@ func RenderEnemy(s tcell.Screen, e *Enemy, camX, camY, arenaW, height int) {
 		startX := sx
 		for i, r := range bar {
 			px := startX + i
-			if px >= 0 && px < arenaW {
+			if px >= 1 && px < arenaW-1 {
 				s.SetContent(px, hpY, r, nil, hpStyle)
 			}
 		}
@@ -227,7 +238,7 @@ func RenderEnemy(s tcell.Screen, e *Enemy, camX, camY, arenaW, height int) {
 	// Draw sprite rows within the viewport.
 	for row := 0; row < e.Height && row < len(e.Sprite); row++ {
 		py := sy + row
-		if py < 0 || py >= height {
+		if py < 1 || py >= height-1 {
 			continue
 		}
 		col := 0
@@ -236,7 +247,7 @@ func RenderEnemy(s tcell.Screen, e *Enemy, camX, camY, arenaW, height int) {
 				break
 			}
 			px := sx + col
-			if px >= 0 && px < arenaW && r != ' ' {
+			if px >= 1 && px < arenaW-1 && r != ' ' {
 				s.SetContent(px, py, r, nil, spriteStyle)
 			}
 			col++
