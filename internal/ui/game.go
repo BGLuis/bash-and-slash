@@ -58,9 +58,15 @@ type GameState struct {
 	TotalKills          int
 	SessionKillsByEnemy map[string]int
 	TotalKillsByEnemy   map[string]int
+	Inventory           map[string]int
+	Wave                int
+	MaxWaves            int
 	attackCooldown      time.Duration
 	slashTimer       time.Duration
 	enemyHitCooldown time.Duration
+	spawnTimer       time.Duration
+	regenTimer       time.Duration
+	deathCommitted   bool
 	Objects          []worldObj
 }
 
@@ -106,6 +112,10 @@ func (g *GameState) Attack() {
 				g.RecordEnemyKill(e.Name)
 				if e.Tier == EnemyElite {
 					g.Gold += 20
+					if g.Inventory == nil {
+						g.Inventory = map[string]int{}
+					}
+					g.Inventory["Núcleo de Slime"]++
 				} else if e.Tier == EnemyBoss {
 					g.Gold += 100
 				} else {
@@ -114,6 +124,14 @@ func (g *GameState) Attack() {
 			}
 		}
 	}
+}
+
+// Restart reinicia a partida mantendo o total global de abates.
+func (g *GameState) Restart() {
+	fresh := NewGamePlayState(g.Name, g.ProfessionID, g.Level, g.Gold, g.PowerInput)
+	fresh.TotalKills = g.TotalKills
+	fresh.TotalKillsByEnemy = g.TotalKillsByEnemy
+	*g = *fresh
 }
 
 // RecordEnemyKill incrementa o contador total e por tipo de inimigo na sessão atual.
@@ -143,6 +161,32 @@ func (g *GameState) CommitKills() int {
 	g.SessionKills = 0
 	g.SessionKillsByEnemy = map[string]int{}
 	return g.TotalKills
+}
+
+// spawnWave gera os inimigos de uma onda em círculo ao redor do jogador (para cercá-lo).
+func (g *GameState) spawnWave(wave int) {
+	count := 2 + wave*2
+	radius := 11.0 + float64(wave)
+	g.Enemies = g.Enemies[:0]
+	for i := 0; i < count; i++ {
+		angle := (2 * math.Pi * float64(i)) / float64(count)
+		sx := g.PlayerX + math.Cos(angle)*radius
+		sy := g.PlayerY + math.Sin(angle)*radius
+		isElite := (wave >= 2 && i%max(2, 6-wave) == 0)
+		var e *Enemy
+		if isElite {
+			hp := 50 + wave*15
+			dmg := 8 + wave*2
+			e, _ = NewEnemy("Rei Slime", EnemyElite, sx, sy, 4, 2, hp, dmg, []string{"/oo\\", "\\__/"}, ChaseMove(2.2+float64(wave)*0.2, 40.0), MeleeAttack(2.0))
+		} else {
+			hp := 18 + wave*6
+			dmg := 4 + wave
+			e, _ = NewEnemy("Slime", EnemyNormal, sx, sy, 2, 1, hp, dmg, []string{"oo"}, ChaseMove(2.8+float64(wave)*0.2, 40.0), MeleeAttack(1.5))
+		}
+		if e != nil {
+			g.Enemies = append(g.Enemies, e)
+		}
+	}
 }
 
 // SetGamepadAxis define os eixos analógicos (-1.0 a 1.0) vindos do joystick.
@@ -184,6 +228,9 @@ func NewGamePlayState(name, professionID string, level, gold int, powerInput str
 		Weapon:              NewStickWeapon(),
 		SessionKillsByEnemy: map[string]int{},
 		TotalKillsByEnemy:   map[string]int{},
+		Inventory:           map[string]int{},
+		Wave:                1,
+		MaxWaves:            5,
 		Enemies:             []*Enemy{slime1, slime2, elite},
 	}
 }
@@ -198,6 +245,10 @@ func (g *GameState) HandleKey(ev *tcell.EventKey) GameAction {
 	case tcell.KeyEsc:
 		return GameBackToMenu
 	case tcell.KeyEnter:
+		if g.HP <= 0 {
+			g.Restart()
+			return GameNone
+		}
 		g.Attack()
 	case tcell.KeyUp:
 		g.holdUp = holdDuration
@@ -231,6 +282,10 @@ func (g *GameState) HandleKey(ev *tcell.EventKey) GameAction {
 			g.holdRight = holdDuration
 		case " ", "j", "J":
 			g.Attack()
+		case "r", "R":
+			if g.HP <= 0 {
+				g.Restart()
+			}
 		}
 	}
 	return GameNone
@@ -271,6 +326,48 @@ func (g *GameState) Update(dt time.Duration) {
 	decayTimer(&g.attackCooldown)
 	decayTimer(&g.slashTimer)
 	decayTimer(&g.enemyHitCooldown)
+	decayTimer(&g.spawnTimer)
+
+	// Ao morrer, consolida os abates da sessão uma única vez
+	if g.HP <= 0 {
+		if !g.deathCommitted {
+			g.CommitKills()
+			g.deathCommitted = true
+		}
+		return
+	}
+
+	// Regeneração passiva de vida (+1 HP a cada 2 segundos enquanto vivo)
+	if g.HP < g.MaxHP {
+		g.regenTimer += dt
+		if g.regenTimer >= 2*time.Second {
+			g.regenTimer -= 2 * time.Second
+			g.HP += 4
+			if g.HP > g.MaxHP {
+				g.HP = g.MaxHP
+			}
+		}
+	} else {
+		g.regenTimer = 0
+	}
+
+	// Sistema de ondas (1 a 5): ao derrotar todos da onda atual, próxima onda cerca o jogador
+	if g.HP > 0 {
+		alive := 0
+		for _, e := range g.Enemies {
+			if e != nil && e.HP > 0 {
+				alive++
+			}
+		}
+		if alive == 0 {
+			if g.Wave < g.MaxWaves {
+				g.Wave++
+				g.spawnWave(g.Wave)
+			} else if g.SessionKills > 0 {
+				g.CommitKills()
+			}
+		}
+	}
 
 	// Soma o analógico/D-pad do joystick quando estiver ativo
 	if math.Abs(g.padX) > 0 || math.Abs(g.padY) > 0 {
@@ -546,8 +643,12 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	line("Nome", state.Name, theme.Base)
 	line("Classe", strings.ToUpper(state.ProfessionID), theme.Accent)
 	line("Nível", fmt.Sprintf("%d", state.Level), theme.Title)
+	line("Onda", fmt.Sprintf("%d/%d", state.Wave, state.MaxWaves), theme.Title)
 	line("Ouro", fmt.Sprintf("%d", state.Gold), theme.Title)
 	line("Abates", fmt.Sprintf("%d (%d)", state.SessionKills, state.TotalKills), theme.Danger)
+	if qty := state.Inventory["Núcleo de Slime"]; qty > 0 {
+		line("Núcleo", fmt.Sprintf("%d", qty), theme.Farm)
+	}
 	if state.Weapon.Name != "" {
 		line("Arma", state.Weapon.Name, theme.Accent)
 	}
@@ -582,5 +683,22 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	if height > 4 {
 		DrawText(s, panelX+2, height-3, theme.Hint, "WASD/Setas: mover")
 		DrawText(s, panelX+2, height-2, theme.Hint, "ESC: menu")
+	}
+
+	// Tela de Game Over sobre a arena quando o jogador perde toda a vida
+	if state.HP <= 0 {
+		boxW := 34
+		if boxW > arenaW-4 {
+			boxW = arenaW - 4
+		}
+		boxH := 8
+		if boxW >= 18 && boxH < height-2 {
+			bx := (arenaW - boxW) / 2
+			by := (height - boxH) / 2
+			DrawBox(s, bx, by, boxW, boxH, theme.Danger)
+			DrawCentered(s, by+2, arenaW, theme.Danger, "GAME OVER")
+			DrawCentered(s, by+4, arenaW, theme.Base, fmt.Sprintf("Onda alcançada: %d/%d", state.Wave, state.MaxWaves))
+			DrawCentered(s, by+6, arenaW, theme.Hint, "[R/Enter] Reiniciar  [ESC] Menu")
+		}
 	}
 }
