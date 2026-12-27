@@ -228,8 +228,11 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	}
 	theme := DefaultTheme()
 
-	panelW := 28
-	if width < 70 {
+	panelW := 30
+	if width < 74 {
+		panelW = 26
+	}
+	if width < 60 {
 		panelW = 24
 	}
 	if panelW > width/2 {
@@ -321,18 +324,36 @@ func RenderGame(s tcell.Screen, state *GameState, width, height int) {
 	DrawBox(s, panelX, 0, panelW, height, theme.Title)
 	DrawText(s, panelX+2, 0, theme.Title, " Personagem ")
 
-	// Retrato maior do personagem
-	spriteX := panelX + (panelW-7)/2
+	// Retrato alto e esguio do personagem (pronto para exibir equipamentos)
+	spriteX := panelX + (panelW-11)/2
 	spriteY := 2
-	if spriteY+5 < height-6 {
-		DrawText(s, spriteX, spriteY, theme.Accent, "  ___  ")
-		DrawText(s, spriteX, spriteY+1, theme.Base, " (o o) ")
-		DrawText(s, spriteX, spriteY+2, theme.Base, " /| |\\ ")
-		DrawText(s, spriteX, spriteY+3, theme.Farm, "  [*]  ")
-		DrawText(s, spriteX, spriteY+4, theme.Base, "  / \\  ")
+	infoY := spriteY + 13
+	if spriteY+12 < height-6 && panelW >= 18 {
+		DrawText(s, spriteX, spriteY, theme.Accent, "   .---.   ")
+		DrawText(s, spriteX, spriteY+1, theme.Base, "  /o   o\\  ")
+		DrawText(s, spriteX, spriteY+2, theme.Base, "  \\  -  /  ")
+		DrawText(s, spriteX, spriteY+3, theme.Base, "   '---'   ")
+		DrawText(s, spriteX, spriteY+4, theme.Base, "    | |    ")
+		DrawText(s, spriteX, spriteY+5, theme.Base, "  _/___\\_  ")
+		DrawText(s, spriteX, spriteY+6, theme.Base, " / |   | \\ ")
+		DrawText(s, spriteX, spriteY+7, theme.Base, " | |   | | ")
+		DrawText(s, spriteX, spriteY+8, theme.Base, " o       o ")
+		DrawText(s, spriteX+4, spriteY+8, theme.Farm, "[*]")
+		DrawText(s, spriteX, spriteY+9, theme.Base, "   |   |   ")
+		DrawText(s, spriteX, spriteY+10, theme.Base, "   | | |   ")
+		DrawText(s, spriteX, spriteY+11, theme.Base, "  _| |_|_  ")
+	} else {
+		spriteX = panelX + (panelW-7)/2
+		infoY = spriteY + 6
+		if spriteY+5 < height-6 {
+			DrawText(s, spriteX, spriteY, theme.Accent, "  ___  ")
+			DrawText(s, spriteX, spriteY+1, theme.Base, " (o o) ")
+			DrawText(s, spriteX, spriteY+2, theme.Base, " /| |\\ ")
+			DrawText(s, spriteX, spriteY+3, theme.Farm, "  [*]  ")
+			DrawText(s, spriteX, spriteY+4, theme.Base, "  / \\  ")
+		}
 	}
 
-	infoY := spriteY + 6
 	if infoY >= height-2 {
 		infoY = 2
 	}
