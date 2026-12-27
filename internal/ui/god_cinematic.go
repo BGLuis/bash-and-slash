@@ -377,7 +377,11 @@ func renderGodHeaven(s tcell.Screen, state *GodCinematicState, theme Theme, widt
 	drawShenlongRayquaza(canvas, reveal, t)
 
 	originX := (width-cw)/2 + state.ShakeX
-	originY := 2 + state.ShakeY
+	sceneH := ch/2 + 6
+	originY := (boxY-sceneH)/2 + state.ShakeY
+	if originY < 1 {
+		originY = 1
+	}
 	if originY < 0 {
 		originY = 0
 	}
@@ -414,8 +418,8 @@ func renderGodHeaven(s tcell.Screen, state *GodCinematicState, theme Theme, widt
 	// Porta celestial e jogador (aparecem após parte do reveal)
 	if reveal > 0.35 && height > 15 {
 		doorY := originY + ch/2 + 1
-		if doorY+3 >= boxY {
-			doorY = boxY - 4
+		if doorY+4 >= boxY {
+			doorY = boxY - 5
 		}
 		if doorY < 1 {
 			doorY = 1
@@ -424,44 +428,82 @@ func renderGodHeaven(s tcell.Screen, state *GodCinematicState, theme Theme, widt
 		if doorX < 2 {
 			doorX = 2
 		}
+		playerX := doorX + 12
+		if playerX > width-6 {
+			playerX = width - 6
+		}
+
+		// Chão celestial de nuvens sob a porta e o jogador
+		floorY := doorY + 4
+		if floorY < boxY {
+			floorGold := tcell.StyleDefault.Foreground(color.NewRGBColor(245, 210, 95)).Background(color.Reset)
+			cloudTop := tcell.StyleDefault.Foreground(color.NewRGBColor(220, 230, 245)).Background(color.Reset)
+			cloudBase := tcell.StyleDefault.Foreground(color.NewRGBColor(145, 165, 195)).Background(color.Reset)
+			for x := 0; x < width; x++ {
+				if x >= doorX-1 && x <= doorX+5 {
+					s.Put(x, floorY, "═", floorGold)
+				} else if (x+int(t))%3 == 0 {
+					s.Put(x, floorY, "▓", cloudTop)
+				} else {
+					s.Put(x, floorY, "▒", cloudTop)
+				}
+			}
+			for y := floorY + 1; y < boxY; y++ {
+				for x := 0; x < width; x++ {
+					if (x+y)%4 == 0 {
+						s.Put(x, y, "░", cloudBase)
+					} else {
+						s.Put(x, y, "·", rayDim)
+					}
+				}
+			}
+		}
 
 		haloStyle := tcell.StyleDefault.Foreground(color.NewRGBColor(245, 210, 95)).Background(color.Reset)
 		DrawText(s, doorX-1, doorY, haloStyle, "░")
 		DrawText(s, doorX+5, doorY, haloStyle, "░")
+		DrawText(s, doorX, doorY, theme.Title, "╔═══╗")
+		DrawText(s, doorX, doorY+1, theme.Title, "║   ║")
+		DrawText(s, doorX, doorY+2, theme.Title, "║   ║")
+		DrawText(s, doorX, doorY+3, theme.Title, "╚═══╝")
 
 		if isFinalLine {
 			goldWave := color.NewRGBColor(255, 220, 70)
 			brightGold := color.NewRGBColor(255, 250, 180)
 			goldStyle := tcell.StyleDefault.Foreground(goldWave).Background(color.Reset)
 			brightStyle := tcell.StyleDefault.Foreground(brightGold).Background(color.Reset)
-			push := int(finalProgress * 6)
-			px := doorX - push
-			if px < 1 {
-				px = 1
+			pushDist := playerX - (doorX + 1)
+			px := playerX - int(finalProgress*float64(pushDist))
+			if px < doorX+1 {
+				px = doorX + 1
 			}
 
-			DrawText(s, doorX, doorY, theme.Title, "╔═══╗")
-			DrawText(s, doorX, doorY+1, theme.Title, "║   ║")
-			DrawText(s, doorX, doorY+2, theme.Title, "║   ║")
-			DrawText(s, doorX, doorY+3, theme.Title, "╚═══╝")
-
 			// Cauda de luz saindo do portão atrás do jogador
-			for tx := px + 3; tx <= doorX+4; tx++ {
+			for tx := px + 3; tx <= playerX+2; tx++ {
 				if tx >= 0 && tx < width {
 					DrawText(s, tx, doorY+1, brightStyle, "═")
 					DrawText(s, tx, doorY+2, goldStyle, "~")
 				}
 			}
-			DrawText(s, doorX+4, doorY+1, brightStyle, "*")
-			DrawText(s, px+1, doorY, theme.Danger, "\\o/")
-			DrawText(s, px+1, doorY+1, theme.Base, " | ")
-			DrawText(s, px+1, doorY+2, theme.Farm, "[*]")
-			DrawText(s, px+1, doorY+3, theme.Base, "/ \\")
+			DrawText(s, playerX+2, doorY+1, brightStyle, "*")
+			DrawText(s, px, doorY, theme.Danger, "\\o/")
+			DrawText(s, px, doorY+1, theme.Base, " | ")
+			DrawText(s, px, doorY+2, theme.Farm, "[*]")
+			DrawText(s, px, doorY+3, theme.Base, "/ \\")
+		} else if reveal < 0.65 {
+			DrawText(s, doorX, doorY+2, haloStyle, "║ ░ ║")
+		} else if reveal < 0.85 {
+			popStyle := tcell.StyleDefault.Foreground(color.NewRGBColor(255, 250, 180)).Background(color.Reset)
+			DrawText(s, playerX-1, doorY+1, popStyle, "*")
+			DrawText(s, playerX+3, doorY+1, popStyle, "*")
+			DrawText(s, playerX, doorY+1, popStyle, "\\|/")
+			DrawText(s, playerX, doorY+2, popStyle, "(*)")
+			DrawText(s, playerX, doorY+3, popStyle, "/|\\")
+			DrawText(s, playerX-1, doorY, popStyle, "POP!")
 		} else {
-			DrawText(s, doorX, doorY, theme.Title, "╔═══╗")
-			DrawText(s, doorX, doorY+1, theme.Title, "║ o ║")
-			DrawText(s, doorX, doorY+2, theme.Base, "║/|\\║")
-			DrawText(s, doorX, doorY+3, theme.Base, "╚/ \\╝")
+			DrawText(s, playerX, doorY+1, theme.Title, " o ")
+			DrawText(s, playerX, doorY+2, theme.Base, "/|\\")
+			DrawText(s, playerX, doorY+3, theme.Base, "/ \\")
 		}
 	}
 
@@ -599,15 +641,33 @@ func renderGodFall(s tcell.Screen, state *GodCinematicState, theme Theme, width,
 			DrawText(s, cx, cy, cloudStyle, "~~~ ~~")
 		}
 
-		// Chão verde distante em camadas lá embaixo
+		// Chão verde distante em camadas lá embaixo, com árvores e matos em miniatura
 		grassStyle := tcell.StyleDefault.Foreground(color.NewRGBColor(86, 185, 92)).Background(color.Reset)
 		earthStyle := tcell.StyleDefault.Foreground(color.NewRGBColor(115, 86, 54)).Background(color.Reset)
+		treeLeaf := tcell.StyleDefault.Foreground(color.NewRGBColor(48, 148, 62)).Background(color.Reset)
+		treeTrunk := tcell.StyleDefault.Foreground(color.NewRGBColor(120, 82, 46)).Background(color.Reset)
 		s.PutStrStyled(0, groundY, strings.Repeat("═", width), grassStyle)
 		if groundY+1 < height {
 			s.PutStrStyled(0, groundY+1, strings.Repeat("▓", width), theme.Farm)
 		}
 		if groundY+2 < height {
 			s.PutStrStyled(0, groundY+2, strings.Repeat("▒", width), earthStyle)
+		}
+		if groundY >= 3 {
+			centerX := width / 2
+			for _, offset := range []int{-28, -19, 17, 26} {
+				tx := centerX + offset
+				if tx >= 0 && tx+2 < width {
+					DrawText(s, tx, groundY-2, treeLeaf, "▓▒▓")
+					DrawText(s, tx+1, groundY-1, treeTrunk, "│")
+				}
+			}
+			for _, offset := range []int{-24, -14, -9, 9, 14, 22} {
+				gx := centerX + offset
+				if gx >= 0 && gx < width {
+					DrawText(s, gx, groundY-1, grassStyle, "w")
+				}
+			}
 		}
 
 		// Pontinho branco/vermelho caindo bem rápido em direção ao chão (aceleração quadrática)
@@ -757,14 +817,49 @@ func renderGodLanding(s tcell.Screen, state *GodCinematicState, theme Theme, wid
 	DrawText(s, px+4+spread, groundY-1, dustStyle, "▒")
 	DrawText(s, px-3, groundY+1, dustStyle, "└─────┘")
 
-	// Grama e flores simples ao redor
-	for _, offset := range []int{-14, -10, -7, 7, 11, 15} {
+	// Árvores na planície (responsivas para continuarem visíveis em telas reduzidas)
+	treeLeaf := tcell.StyleDefault.Foreground(color.NewRGBColor(48, 148, 62)).Background(color.Reset)
+	treeLeafHi := tcell.StyleDefault.Foreground(color.NewRGBColor(92, 195, 88)).Background(color.Reset)
+	treeTrunk := tcell.StyleDefault.Foreground(color.NewRGBColor(120, 82, 46)).Background(color.Reset)
+	treeOffsets := []int{-28, -19, 17, 26}
+	if width < 62 {
+		treeOffsets = []int{-14, 10}
+	}
+	if width < 38 {
+		treeOffsets = []int{-10, 6}
+	}
+	for _, offset := range treeOffsets {
+		tx := px + offset
+		if tx < 0 {
+			tx = 0
+		}
+		if tx+4 >= width {
+			tx = width - 5
+		}
+		if tx < 0 || groundY < 5 {
+			continue
+		}
+		DrawText(s, tx+1, groundY-5, treeLeafHi, "▓▓▓")
+		DrawText(s, tx, groundY-4, treeLeaf, "▓▓▓▓▓")
+		DrawText(s, tx, groundY-3, treeLeaf, "▒▒▓▒▒")
+		DrawText(s, tx+2, groundY-2, treeTrunk, "│")
+		DrawText(s, tx+2, groundY-1, treeTrunk, "│")
+	}
+
+	// Matos, tufos de grama e flores espalhados pela planície
+	for _, offset := range []int{-33, -24, -14, -10, -7, 7, 11, 14, 22, 31} {
 		gx := px + offset
 		if gx >= 0 && gx < width {
-			DrawText(s, gx, groundY-1, theme.Farm, ",")
+			DrawText(s, gx, groundY-1, grassStyle, "w")
 		}
 	}
-	for _, offset := range []int{-12, 9} {
+	for _, offset := range []int{-22, -16, -8, 8, 15, 23} {
+		bx := px + offset
+		if bx >= 0 && bx+2 < width {
+			DrawText(s, bx, groundY-1, theme.Farm, "░▒░")
+		}
+	}
+	for _, offset := range []int{-12, 9, 20, -25} {
 		fx := px + offset
 		if fx >= 0 && fx < width {
 			DrawText(s, fx, groundY-1, flowerStyle, "*")

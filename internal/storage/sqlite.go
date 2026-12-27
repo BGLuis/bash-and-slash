@@ -138,6 +138,69 @@ func (s *Store) LoadGame(slot int) (*Save, error) {
 	return &save, nil
 }
 
+func (s *Store) ListSaves() ([]Save, error) {
+	rows, err := s.db.Query(
+		`SELECT slot, name, profession, level, gold, data_json, updated_at
+		 FROM saves ORDER BY slot ASC`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list saves: %w", err)
+	}
+	defer rows.Close()
+
+	var saves []Save
+	for rows.Next() {
+		var save Save
+		var updatedAt string
+		if err := rows.Scan(&save.Slot, &save.Name, &save.Profession, &save.Level, &save.Gold, &save.DataJSON, &updatedAt); err != nil {
+			return nil, fmt.Errorf("scan save: %w", err)
+		}
+		if parsed, err := time.Parse(time.RFC3339Nano, updatedAt); err == nil {
+			save.UpdatedAt = parsed
+		}
+		saves = append(saves, save)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate saves: %w", err)
+	}
+	return saves, nil
+}
+
+func (s *Store) DeleteSave(slot int) error {
+	if _, err := s.db.Exec(`DELETE FROM saves WHERE slot = ?`, slot); err != nil {
+		return fmt.Errorf("delete save slot %d: %w", slot, err)
+	}
+	return nil
+}
+
+func (s *Store) RenameSave(slot int, name string) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := s.db.Exec(`UPDATE saves SET name = ?, updated_at = ? WHERE slot = ?`, name, now, slot); err != nil {
+		return fmt.Errorf("rename save slot %d: %w", slot, err)
+	}
+	return nil
+}
+
+func (s *Store) DuplicateSave(slot int) (int, error) {
+	save, err := s.LoadGame(slot)
+	if err != nil {
+		return 0, err
+	}
+	if save == nil {
+		return 0, fmt.Errorf("save slot %d not found", slot)
+	}
+	var maxSlot int
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(slot), 0) FROM saves`).Scan(&maxSlot); err != nil {
+		return 0, fmt.Errorf("find next save slot: %w", err)
+	}
+	newSlot := maxSlot + 1
+	newName := save.Name + " (cópia)"
+	if err := s.SaveGame(newSlot, newName, save.Profession, save.Level, save.Gold, save.DataJSON); err != nil {
+		return 0, err
+	}
+	return newSlot, nil
+}
+
 func (s *Store) GetSetting(key string) (string, bool, error) {
 	var value string
 	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&value)

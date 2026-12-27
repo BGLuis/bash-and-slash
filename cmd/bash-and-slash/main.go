@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BGLuis/bash-and-slash/internal/config"
@@ -22,6 +24,8 @@ const (
 	screenOptions
 	screenNewGame
 	screenGodCinematic
+	screenSaves
+	screenGame
 )
 
 func loadSettings(store *storage.Store) ui.Settings {
@@ -99,12 +103,26 @@ func main() {
 	options := ui.NewOptionsState(loadSettings(store))
 	newGame := ui.NewNewGameState(diffs)
 	godCinematic := ui.NewGodCinematicState()
+	savesMenu := ui.NewSavesState(nil)
+	game := ui.NewGamePlayState("Aventureiro", "clt", 1, 0, "")
 	var transition *ui.Transition
 
 	startTransition := func(next screenID) {
 		transition = ui.DefaultTransition(func() {
 			current = next
 		})
+	}
+
+	saveIntro := func() {
+		powerInput := strings.TrimSpace(godCinematic.PlayerInput)
+		payload, _ := json.Marshal(map[string]string{
+			"scene":       "landing",
+			"power_input": powerInput,
+		})
+		if err := store.SaveGame(1, "Aventureiro", godCinematic.ProfessionID, 1, 0, string(payload)); err == nil {
+			menu = ui.NewMenuState(true)
+		}
+		game = ui.NewGamePlayState("Aventureiro", godCinematic.ProfessionID, 1, 0, powerInput)
 	}
 
 	ticker := time.NewTicker(time.Second / targetFPS)
@@ -134,7 +152,9 @@ func main() {
 					case ui.MenuOptions:
 						startTransition(screenOptions)
 					case ui.MenuContinue:
-						// Próximas telas serão conectadas aqui.
+						saves, _ := store.ListSaves()
+						savesMenu = ui.NewSavesState(saves)
+						startTransition(screenSaves)
 					}
 				case screenNewGame:
 					switch newGame.HandleKey(ev) {
@@ -148,6 +168,43 @@ func main() {
 					}
 				case screenGodCinematic:
 					if godCinematic.HandleKey(ev) == ui.GodCinematicDone {
+						saveIntro()
+						startTransition(screenGame)
+					}
+				case screenSaves:
+					switch savesMenu.HandleKey(ev) {
+					case ui.SavesBack:
+						startTransition(screenMenu)
+					case ui.SavesLoad:
+						if save := savesMenu.SelectedSave(); save != nil {
+							var data map[string]string
+							_ = json.Unmarshal([]byte(save.DataJSON), &data)
+							game = ui.NewGamePlayState(save.Name, save.Profession, save.Level, save.Gold, data["power_input"])
+							startTransition(screenGame)
+						}
+					case ui.SavesDelete:
+						if save := savesMenu.SelectedSave(); save != nil {
+							_ = store.DeleteSave(save.Slot)
+							saves, _ := store.ListSaves()
+							savesMenu.SetSaves(saves)
+							menu = ui.NewMenuState(len(saves) > 0)
+						}
+					case ui.SavesDuplicate:
+						if save := savesMenu.SelectedSave(); save != nil {
+							_, _ = store.DuplicateSave(save.Slot)
+							saves, _ := store.ListSaves()
+							savesMenu.SetSaves(saves)
+							menu = ui.NewMenuState(len(saves) > 0)
+						}
+					case ui.SavesRename:
+						if save := savesMenu.SelectedSave(); save != nil {
+							_ = store.RenameSave(save.Slot, strings.TrimSpace(savesMenu.RenameInput))
+							saves, _ := store.ListSaves()
+							savesMenu.SetSaves(saves)
+						}
+					}
+				case screenGame:
+					if game.HandleKey(ev) == ui.GameBackToMenu {
 						startTransition(screenMenu)
 					}
 				case screenOptions:
@@ -166,7 +223,8 @@ func main() {
 				transition.Update(dt)
 			} else if current == screenGodCinematic {
 				if godCinematic.Update(dt) == ui.GodCinematicDone {
-					startTransition(screenMenu)
+					saveIntro()
+					startTransition(screenGame)
 				}
 			}
 
@@ -181,6 +239,10 @@ func main() {
 				ui.RenderOptions(s, options, w, h)
 			case screenGodCinematic:
 				ui.RenderGodCinematic(s, godCinematic, w, h)
+			case screenSaves:
+				ui.RenderSaves(s, savesMenu, w, h)
+			case screenGame:
+				ui.RenderGame(s, game, w, h)
 			}
 			if transition.Active() {
 				transition.Draw(s, w, h)
