@@ -132,7 +132,15 @@ func (g *GodCinematicState) preInputLines() []cinematicLine {
 func (g *GodCinematicState) postInputLines() []cinematicLine {
 	power := strings.TrimSpace(g.PlayerInput)
 	if power == "" {
-		power = "um poder lendário"
+		return []cinematicLine{
+			{Speaker: "Você", Text: g.text("player_empty_ask_god", "Olha... você é Deus, né? Provavelmente iria fazer uma escolha bem melhor do que eu.")},
+			{Speaker: "Deus", Text: g.text("god_empty_ponder", "Hmm... justo. Deixa eu pensar...")},
+			{Speaker: "Deus", Text: g.text("god_random_power", "Pronto! Seu poder será: Diferenciar sal do açúcar apenas pelo olhar!")},
+			{Speaker: "Você", Text: g.text("player_empty_question", "Sério isso?! Eu deixei na sua mão e você me dá ISSO?!")},
+			{Speaker: "Deus", Text: g.text("god_really", "Sério?")},
+			{Speaker: "Você", Text: g.text("player_empty_repeat", "Você é Deus! Podia ter me dado qualquer coisa útil!")},
+			{Speaker: "Deus", Text: g.text("god_dont_care", "Verdade... EU NÃO DOU A MÍNIMA!")},
+		}
 	}
 	repeatTpl := g.text("player_repeat", "Eu pedi: %s!")
 	return []cinematicLine{
@@ -490,12 +498,13 @@ func renderGodHeaven(s tcell.Screen, state *GodCinematicState, theme Theme, widt
 
 	case GodPhaseAnalyze:
 		power := strings.TrimSpace(state.PlayerInput)
-		if power == "" {
-			power = "um poder lendário"
-		}
 		DrawText(s, boxX+2, boxY+1, theme.Title, "Deus:")
 		dots := strings.Repeat(".", 1+int(state.PhaseTime/(500*time.Millisecond))%3)
-		DrawText(s, boxX+2, boxY+2, theme.Base, fmt.Sprintf("Hmm... %s... interessante%s", power, dots))
+		if power == "" {
+			DrawText(s, boxX+2, boxY+2, theme.Base, fmt.Sprintf("Hmm... pensando em algo pra você%s", dots))
+		} else {
+			DrawText(s, boxX+2, boxY+2, theme.Base, fmt.Sprintf("Hmm... %s... interessante%s", power, dots))
+		}
 		DrawText(s, boxX+boxW-16, boxY+boxH-2, theme.Hint, "[Enter] seguir")
 	}
 

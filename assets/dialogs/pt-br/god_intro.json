@@ -13,6 +13,10 @@
   "player_question": "Que?! Por que isso?! Isso não foi o que eu escolhi!",
   "god_really": "Sério?",
   "player_repeat": "Eu pedi: %s!",
+  "player_empty_ask_god": "Olha... você é Deus, né? Provavelmente iria fazer uma escolha bem melhor do que eu.",
+  "god_empty_ponder": "Hmm... justo. Deixa eu pensar...",
+  "player_empty_question": "Sério isso?! Eu deixei na sua mão e você me dá ISSO?!",
+  "player_empty_repeat": "Você é Deus! Podia ter me dado qualquer coisa útil!",
   "god_dont_care": "Verdade... EU NÃO DOU A MÍNIMA!",
   "landing": "Ploft! Você caiu inteiro... e pelado. Sorte que tinha uma folha por perto."
 }
